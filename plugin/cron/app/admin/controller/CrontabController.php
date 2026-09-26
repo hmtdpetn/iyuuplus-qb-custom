@@ -213,6 +213,34 @@ class CrontabController extends Crud
         if (empty($data['updated_at'])) {
             unset($data['updated_at']);
         }
+        if (($data['target'] ?? '') === 'iyuu:reseed' && is_array($data['parameter'] ?? null)) {
+            $p = &$data['parameter'];
+            $id = (int)($p['qb_client_id'] ?? 0);
+            if ($id === 0) {
+                unset($p['qb_client_id'], $p['qb_category'], $p['qb_tags']);
+            } else {
+                $client = \app\model\Client::find($id);
+                $tags = array_key_exists('qb_tags', $p) ? $p['qb_tags'] : [];
+                if (!is_array($p['clients'] ?? null)
+                    || count($p['clients']) !== 1 || !isset($p['clients'][$id])
+                    || !empty($p['master']) || !$client || !$client->enabled
+                    || $client->brand !== 'qBittorrent'
+                    || !is_string($p['qb_category'] ?? null)
+                    || strlen($p['qb_category']) > 1024
+                    || !is_array($tags) || count($tags) > 64) {
+                    throw new BusinessException('qB 自定义标记仅支持一个 qB，且不启用主辅分离');
+                }
+                foreach ($tags as $tag) {
+                    if (!is_string($tag) || $tag === '' || strlen($tag) > 1024
+                        || preg_match('/[,\x00-\x1F]/', $tag)) {
+                        throw new BusinessException('qB 标签格式无效');
+                    }
+                }
+                $p['qb_client_id'] = $id;
+                $p['qb_tags'] = array_values(array_unique($tags));
+            }
+            unset($p);
+        }
         return $data;
     }
 }

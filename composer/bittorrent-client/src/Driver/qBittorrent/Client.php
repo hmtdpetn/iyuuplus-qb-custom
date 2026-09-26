@@ -792,4 +792,23 @@ class Client extends Clients
     {
         // TODO: Implement stop() method.
     }
+
+    public function torrentCategories(): array
+    {
+        return json_decode($this->getData('torrent_categories'), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    public function torrentTags(): array
+    {
+        return json_decode($this->getData('torrent_tags'), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    public function torrentSetCategory(string $hash, string $category): false|string|null
+    {
+        if (!preg_match('/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/iD', $hash)) {
+            throw new RuntimeException('Invalid single torrent hash');
+        }
+        return $this->postData('torrent_setCategory', ['hashes' => $hash, 'category' => $category]);
+    }
+
 }

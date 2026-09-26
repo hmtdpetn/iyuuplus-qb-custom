@@ -148,4 +148,33 @@ class ClientController extends Crud
         unset($data[$primary_key]);
         return [$id, $data];
     }
+
+    public function qbOptions(Request $request): Response
+    {
+        if ($request->method() !== 'GET') {
+            return $this->fail('仅支持读取');
+        }
+        $client = Client::find((int)$request->get('id', 0));
+        if (!$client || !$client->enabled) {
+            return $this->fail('下载器不存在或未启用');
+        }
+        if ($client->brand !== 'qBittorrent') {
+            return $this->success('ok', ['qb' => false]);
+        }
+        try {
+            $temporary = clone $client;
+            $temporary->is_debug = false;
+            $qb = \app\admin\services\client\ClientServices::testBittorrent($temporary);
+            $categories = [];
+            foreach ($qb->torrentCategories() as $name => $category) {
+                $categories[] = ['name' => $name, 'savePath' => $category['savePath'] ?? null];
+            }
+            return $this->success('ok', [
+                'qb' => true, 'categories' => $categories, 'tags' => $qb->torrentTags(),
+            ]);
+        } catch (\Throwable) {
+            return $this->fail('无法读取 qB 分类和标签');
+        }
+    }
+
 }

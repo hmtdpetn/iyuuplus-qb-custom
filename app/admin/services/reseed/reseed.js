@@ -109,6 +109,7 @@ update_render_callable.push(
                             }
                         }
                         form.render();
+                        initQbMarking(form);
                     });
 
                     if (res.code) {
@@ -144,3 +145,80 @@ update_render_callable.push(
         });
     }
 );
+
+
+function initQbMarking(form) {
+    const $ = layui.$;
+    const saved = JSON.parse($('#parameter').attr('value') || '{}');
+    let requestNo = 0;
+    let currentId = 0;
+    function sync() {
+        const enabled = currentId > 0 && $('#qb_custom').prop('checked');
+        $('#qb_client_id').val(enabled ? currentId : 0);
+        $('#qb_controls :input').prop('disabled', !enabled);
+        $('input[name="parameter[marker]"]').closest('.layui-form-item').toggle(!enabled);
+        form.render();
+    }
+    function refresh() {
+        const ids = $('#clients input:checked').map(function () {
+            return Number(this.name.match(/\[(\d+)\]$/)[1]);
+        }).get();
+        const serial = ++requestNo;
+        currentId = 0;
+        $('#qb_marking').addClass('layui-hide');
+        sync();
+        if (ids.length !== 1 || $('#master input:checked').val()) {
+            $('#qb_marking_hint').text('自定义 qB 分类/标签仅支持一个下载器，且不启用主辅分离。');
+            return;
+        }
+        $('#qb_marking_hint').text('正在读取 qB 分类和标签…');
+        $.getJSON('/admin/client/qbOptions', {id: ids[0]}).done(function (res) {
+            if (serial !== requestNo) return;
+            if (res.code || !res.data.qb) {
+                $('#qb_marking_hint').text(res.code ? res.msg : '');
+                return;
+            }
+            currentId = ids[0];
+            const existing = Number(saved.qb_client_id) === currentId;
+            $('#qb_custom').prop('checked', existing || !crontab_id);
+            const category = existing ? saved.qb_category : '';
+            const selectedTags = existing
+                ? (Array.isArray(saved.qb_tags) ? saved.qb_tags : [])
+                : ['IYUU自动辅种'];
+            const select = $('#qb_category').empty();
+            $('<option>').val('').text('不设置').appendTo(select);
+            const safeCategories = new Set();
+            res.data.categories.forEach(function (c) {
+                const safe = typeof c.savePath === 'string' && c.savePath === '';
+                const suffix = safe ? '' : typeof c.savePath === 'string'
+                    ? '（该分类包含保存路径，不可用于辅种）'
+                    : '（分类路径无法确认，不可用于辅种）';
+                $('<option>').val(c.name).text(c.name + suffix)
+                    .prop('disabled', !safe).appendTo(select);
+                if (safe) safeCategories.add(c.name);
+            });
+            const categoryRejected = category !== '' && !safeCategories.has(category);
+            select.val(categoryRejected ? '' : category);
+            const tagBox = $('#qb_tags').empty();
+            const tags = [...new Set([...res.data.tags, 'IYUU自动辅种', ...selectedTags])];
+            tags.forEach(function (tag) {
+                const missing = !res.data.tags.includes(tag) && tag !== 'IYUU自动辅种';
+                $('<input type="checkbox">')
+                    .attr('name', 'parameter[qb_tags][]')
+                    .attr('title', tag + (missing ? '（已不存在，将跳过）' : ''))
+                    .attr('lay-skin', 'tag').val(tag)
+                    .prop('checked', selectedTags.includes(tag)).appendTo(tagBox);
+            });
+            $('#qb_marking_hint').text(categoryRejected
+                ? '原分类已不存在或含保存路径，当前已选择“不设置”，请核对后保存。' : '');
+            $('#qb_marking').removeClass('layui-hide');
+            sync();
+        }).fail(function () {
+            if (serial === requestNo) $('#qb_marking_hint').text('分类/标签读取失败，未启用自定义标记。');
+        });
+    }
+    form.on('checkbox(qb_clients)', refresh);
+    form.on('radio(qb_master)', refresh);
+    form.on('checkbox(qb_custom)', sync);
+    refresh();
+}

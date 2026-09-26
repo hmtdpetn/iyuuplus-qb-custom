@@ -153,10 +153,22 @@ class ReseedDownloadServices
             self::sendBefore($contractsTorrent, $bittorrentClients, $clientModel, $reseed);
             Event::dispatch(EventReseedEnums::reseed_torrent_send_before->value, [$contractsTorrent, $bittorrentClients, $clientModel, $reseed]);
 
+            $applyQbMarking = false;
+            if ($clientModel->brand === 'qBittorrent'
+                && $reseed->getReseedPayload()->hasQbMarking((int)$clientModel->id)) {
+                try {
+                    $existing = json_decode($bittorrentClients->getData(
+                        'torrent_list', ['hashes' => $reseed->info_hash]
+                    ), true, 512, JSON_THROW_ON_ERROR);
+                    $applyQbMarking = is_array($existing) && $existing === [];
+                } catch (Throwable) {
+                    Log::warning('qB 自定义标记跳过：无法确认目标是否已存在');
+                }
+            }
             $result = $bittorrentClients->addTorrent($contractsTorrent);
 
             // 调度事件：把种子发送给下载器之后
-            self::sendAfter($result, $bittorrentClients, $clientModel, $reseed);
+            self::sendAfter($result, $bittorrentClients, $clientModel, $reseed, $applyQbMarking);
             Event::dispatch(EventReseedEnums::reseed_torrent_send_after->value, [$result, $bittorrentClients, $clientModel, $reseed]);
             $step = '5.调度事件，种子发送给下载器之后';
 
@@ -203,7 +215,8 @@ class ReseedDownloadServices
             case ClientEnums::qBittorrent;
                 $contractsTorrent->parameters['autoTMM'] = 'false'; // 关闭自动种子管理
                 $contractsTorrent->parameters['paused'] = 'true';   // 添加任务校验后是否暂停
-                if (DownloaderMarkerEnums::Category === $markerEnum) {
+                if (!$reseedPayload->hasQbMarking((int)$clientModel->id)
+                    && DownloaderMarkerEnums::Category === $markerEnum) {
                     $contractsTorrent->parameters['category'] = 'IYUU' . ReseedSubtypeEnums::text($reseed->getSubtypeEnums());   // 添加分类标签
                 }
                 $contractsTorrent->parameters['root_folder'] = $clientModel->root_folder ? 'true' : 'false';    // 是否创建根目录
@@ -219,7 +232,7 @@ class ReseedDownloadServices
      * @param Reseed $reseed
      * @return void
      */
-    private static function sendAfter(mixed $result, Clients $bittorrentClients, Client $clientModel, Reseed $reseed): void
+    private static function sendAfter(mixed $result, Clients $bittorrentClients, Client $clientModel, Reseed $reseed, bool $applyQbMarking = false): void
     {
         try {
             $reseedPayload = $reseed->getReseedPayload();
@@ -233,7 +246,8 @@ class ReseedDownloadServices
                                 sleep(5);
                                 /** @var \Iyuu\BittorrentClient\Driver\qBittorrent\Client $bittorrentClients */
                                 // 标记标签 2024年4月25日
-                                if (DownloaderMarkerEnums::Tag === $markerEnum) {
+                                if (!$reseedPayload->hasQbMarking((int)$clientModel->id)
+                                    && DownloaderMarkerEnums::Tag === $markerEnum) {
                                     $bittorrentClients->torrentAddTags($reseed->info_hash, 'IYUU' . ReseedSubtypeEnums::text($reseed->getSubtypeEnums()));
                                 }
 
@@ -246,6 +260,9 @@ class ReseedDownloadServices
                                 Log::debug('自动辅种 标记标签和校验指令 发送失败，正在重试 | 递减值' . $retry . ' | ' . $throwable->getMessage());
                             }
                         } while (0 < $retry--);
+                        if ($applyQbMarking) {
+                            self::applyQbMarking($bittorrentClients, $reseed);
+                        }
                     }
                     break;
                 default:
@@ -255,4 +272,66 @@ class ReseedDownloadServices
             Log::error('把种子发送给下载器之后，做一些操作，异常啦：' . $throwable->getMessage());
         }
     }
+
+    private static function applyQbMarking(
+        \Iyuu\BittorrentClient\Driver\qBittorrent\Client $qb, Reseed $reseed
+    ): void {
+        $payload = $reseed->getReseedPayload();
+        $hash = $reseed->info_hash;
+        if (!preg_match('/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/iD', $hash)) {
+            Log::warning('qB 自定义标记跳过：目标标识无效');
+            return;
+        }
+        // 两项独立处理，不把标记失败传播给辅种或校验。
+        try {
+            $allowed = array_merge($qb->torrentTags(), ['IYUU自动辅种']);
+            $tags = array_values(array_unique(array_intersect($payload->qb_tags, $allowed)));
+            if (count($tags) !== count(array_unique($payload->qb_tags))) {
+                Log::warning('qB 标签已不存在：已跳过缺失标签');
+            }
+            if ($tags) {
+                $qb->torrentAddTags($hash, $tags);
+            }
+        } catch (Throwable) {
+            Log::warning('qB 标签设置失败；辅种结果不变');
+        }
+        if ($payload->qb_category === '') {
+            return;
+        }
+        try {
+            $categories = $qb->torrentCategories();
+            if (!array_key_exists($payload->qb_category, $categories)) {
+                Log::warning('qB 分类不存在：跳过，不创建分类');
+                return;
+            }
+            $category = $categories[$payload->qb_category];
+            if (!is_array($category) || ($category['savePath'] ?? null) !== '') {
+                Log::warning('qB 分类含保存路径或路径无法确认：跳过分类设置');
+                return;
+            }
+            $rows = $qb->getList(['hashes' => $hash]);
+            $before = count($rows) === 1 ? $rows[0] : [];
+            $path = static fn(string $p): string => rtrim($p, '/') . '/';
+            if (($before['hash'] ?? '') !== $hash
+                || ($before['auto_tmm'] ?? null) !== false
+                || !str_starts_with($reseed->directory, '/')
+                || $path($before['save_path'] ?? '') !== $path($reseed->directory)
+                || ($before['state'] ?? '') === 'moving') {
+                Log::warning('qB 分类跳过：无法确认手动管理及原保存路径');
+                return;
+            }
+            $qb->torrentSetCategory($hash, $payload->qb_category);
+            $rows = $qb->getList(['hashes' => $hash]);
+            $after = count($rows) === 1 ? $rows[0] : [];
+            if (($after['auto_tmm'] ?? null) !== false
+                || $path($after['save_path'] ?? '') !== $path($before['save_path'])
+                || ($after['content_path'] ?? null) !== ($before['content_path'] ?? null)
+                || ($after['category'] ?? null) !== $payload->qb_category) {
+                Log::error('qB 分类设置后核验异常：仅报告，不尝试移动或回滚数据');
+            }
+        } catch (Throwable) {
+            Log::warning('qB 分类设置失败；辅种结果不变');
+        }
+    }
+
 }

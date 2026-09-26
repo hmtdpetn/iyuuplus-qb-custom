@@ -101,6 +101,31 @@ class ReseedTemplate extends CrontabAbstract
     <div class="layui-input-block" id="master" value=""></div>
     <div class="layui-form-mid layui-text-em">辅种全部添加到此下载器（PS：数据目录需保持一致）</div>
 </div>
+<input type="hidden" id="qb_client_id" name="parameter[qb_client_id]" value="0">
+<div id="qb_marking" class="layui-hide">
+    <div class="layui-form-item">
+        <label class="layui-form-label">qB 标记</label>
+        <div class="layui-input-block">
+            <input id="qb_custom" type="checkbox" lay-filter="qb_custom" title="使用任务自定义分类和标签">
+        </div>
+    </div>
+    <div id="qb_controls">
+        <div class="layui-form-item">
+            <label class="layui-form-label">qB 分类</label>
+            <div class="layui-input-block">
+                <select id="qb_category" name="parameter[qb_category]" disabled>
+                    <option value="">不设置</option>
+                </select>
+            </div>
+        </div>
+        <div class="layui-form-item">
+            <label class="layui-form-label">qB 标签</label>
+            <div class="layui-input-block" id="qb_tags"></div>
+        </div>
+        <div class="layui-form-mid layui-text-em">仅标记新辅种；分类不自动创建，保存路径沿用源任务。</div>
+    </div>
+</div>
+<div id="qb_marking_hint" class="layui-form-mid layui-text-em"></div>
 <div class="layui-form-item">
     <label class="layui-form-label">路径过滤器</label>
     <div class="layui-input-block">
@@ -155,16 +180,16 @@ class ReseedTemplate extends CrontabAbstract
 <script type="text/html" id="clients_tpl">
 {{#  layui.each(d, function(index, item){ }}
 <div class="layui-col-xs6 layui-col-sm4 layui-col-md3 layui-col-lg2">
-    <input type="checkbox" name="parameter[clients][{{= item.value }}]" title="{{= item.name }}" lay-skin="tag">
+    <input type="checkbox" name="parameter[clients][{{= item.value }}]" lay-filter="qb_clients" title="{{= item.name }}" lay-skin="tag">
 </div>
 {{#  }); }}
 </script>
 
 <!-- 主辅下载器分离模板 -->
 <script type="text/html" id="master_tpl">
-<input type="radio" name="parameter[master]" value="" title="不启用" checked>
+<input type="radio" name="parameter[master]" lay-filter="qb_master" value="" title="不启用" checked>
 {{#  layui.each(d, function(index, item){ }}
-<input type="radio" name="parameter[master]" value="{{= item.value }}" title="{{= item.name }}" lay-skin="tag">
+<input type="radio" name="parameter[master]" lay-filter="qb_master" value="{{= item.value }}" title="{{= item.name }}" lay-skin="tag">
 {{#  }); }}
 </script>
 EOF;

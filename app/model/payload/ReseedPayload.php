@@ -22,6 +22,16 @@ class ReseedPayload
      */
     public string $auto_check = '';
 
+    public int $qb_client_id = 0;
+    public ?string $qb_category = null;
+    public ?array $qb_tags = null;
+
+    public function hasQbMarking(int $clientId): bool
+    {
+        return $this->qb_client_id === $clientId
+            && $this->qb_category !== null && $this->qb_tags !== null;
+    }
+
     /**
      * @param string|null $payload
      */

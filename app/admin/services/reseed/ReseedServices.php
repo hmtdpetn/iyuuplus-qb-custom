@@ -80,6 +80,7 @@ class ReseedServices
      * @var string
      */
     protected string $auto_check = '';
+    protected array $qbMarking = [];
     /**
      * 辅种完毕后的通知数据
      * @var NotifyData
@@ -362,6 +363,11 @@ class ReseedServices
                 $reseedPayload = new ReseedPayload();
                 $reseedPayload->marker = $this->downloaderMarkerEnums->value;
                 $reseedPayload->auto_check = $this->auto_check;
+                if ($this->clientModel->brand === 'qBittorrent') {
+                    foreach ($this->qbMarking as $key => $value) {
+                        $reseedPayload->{$key} = $value;
+                    }
+                }
 
                 // 主辅分离
                 if ($this->masterModel) {
@@ -456,5 +462,16 @@ class ReseedServices
         $this->notifyEnum = NotifyChannelEnums::tryFrom($notify_channel);
         $this->downloaderMarkerEnums = $marker;
         $this->auto_check = $auto_check;
+        $qbId = (int)($parameter['qb_client_id'] ?? 0);
+        if (!$master && count($clients) === 1 && $qbId > 0
+            && isset($clients[$qbId])
+            && is_string($parameter['qb_category'] ?? null)
+            && is_array($parameter['qb_tags'] ?? null)) {
+            $this->qbMarking = [
+                'qb_client_id' => $qbId,
+                'qb_category' => $parameter['qb_category'],
+                'qb_tags' => $parameter['qb_tags'],
+            ];
+        }
     }
 }
