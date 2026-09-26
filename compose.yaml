@@ -1,0 +1,22 @@
+name: iyuuplus-qb-custom
+services:
+  iyuu:
+    image: local/iyuuplus:8.3.24-runtime-4bc43b88
+    pull_policy: never
+    platform: linux/amd64
+    container_name: iyuuplus-qb-custom
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    ports:
+      - "${IYUU_BIND_IP:-127.0.0.1}:${IYUU_PORT:-21005}:8780"
+    environment:
+      TZ: "${TZ:-Asia/Shanghai}"
+    volumes:
+      - ./app:/iyuu
+      - ./mysql:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

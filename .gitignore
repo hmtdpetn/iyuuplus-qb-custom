@@ -18,3 +18,35 @@
 /public/h5/
 @eaDir
 /@eaDir
+
+
+# 本地配置与运行数据；仅模板可以提交。
+.env
+.env.*
+!.env.example
+*.log
+*.bak
+*.bak-*
+*.sqlite
+*.sqlite3
+*.db
+/runtime/
+/logs/
+/log/
+/cache/
+/sessions/
+/tmp/
+/iyuu_logs/
+/mysql/
+/data/
+/artifacts/
+/dist/
+/staging/
+/app/.env
+/plugin/admin/public/upload/
+/public/upload/
+*.tar
+*.tar.gz
+*.tar.zst
+*.zip
+# 已纳入上游版本控制的安装 SQL、依赖源码与测试样本不是生产数据。
